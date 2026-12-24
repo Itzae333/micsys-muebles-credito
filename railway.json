@@ -1,0 +1,15 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": {
+    "buildCommand": "pnpm install --frozen-lockfile && pnpm db:generate && pnpm --filter @muebles/shared build && pnpm --filter @muebles/api build"
+  },
+  "deploy": {
+    "preDeployCommand": [
+      "pnpm --filter @muebles/database migrate:deploy",
+      "pnpm --filter @muebles/database seed:prod"
+    ],
+    "startCommand": "node apps/api/dist/main",
+    "healthcheckPath": "/api/v1/health",
+    "restartPolicyType": "ON_FAILURE"
+  }
+}

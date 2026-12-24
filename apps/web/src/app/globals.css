@@ -1,0 +1,32 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  h1, h2, h3 {
+    font-family: 'Sora Variable', 'Sora', system-ui, sans-serif;
+  }
+}
+
+/* Móvil: evita el zoom automático de iOS y el rebote al hacer scroll. */
+html { -webkit-text-size-adjust: 100%; }
+body { overscroll-behavior-y: none; }
+button, a, select { touch-action: manipulation; }
+
+/* Tablas → tarjetas en pantallas < 640 px. Las celdas llevan data-label (ver Tabla). */
+@media (max-width: 639px) {
+  .tabla-m, .tabla-m tbody, .tabla-m tr, .tabla-m td { display: block; width: 100%; }
+  .tabla-m thead { display: none; }
+  .tabla-m tbody { border: 0; }
+  .tabla-m tr { padding: 0.6rem 0; }
+  .tabla-m td { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; padding: 0.2rem 0.25rem; text-align: right; white-space: normal; }
+  .tabla-m td::before { content: attr(data-label); flex-shrink: 0; text-align: left; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.03em; color: #6b7280; }
+  .tabla-m td[data-label='']::before { display: none; }
+  .tabla-m td[data-label=''] { justify-content: flex-end; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.4rem; }
+  .tabla-m .tdv { display: block; min-width: 0; }
+  .tabla-m td[data-label=''] .tdv { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.5rem; }
+  .tabla-m td a { display: inline-block; padding: 0.55rem 0.25rem; }
+}
+
+/* Casillas más grandes para el dedo. */
+input[type='checkbox'], input[type='radio'] { width: 1.25rem; height: 1.25rem; accent-color: #0F766E; }

@@ -1,0 +1,493 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ───────────── Membresías (SaaS) ─────────────
+
+model Plan {
+  id            String    @id @default(uuid())
+  nombre        String    @unique
+  precioMensual Decimal   @db.Decimal(10, 2)
+  maxUsuarios   Int?
+  maxClientes   Int?
+  maxVentasMes  Int?
+  activo        Boolean   @default(true)
+  negocios      Negocio[]
+}
+
+enum EstadoNegocio {
+  PRUEBA
+  ACTIVO
+  SUSPENDIDO
+  CANCELADO
+}
+
+/// Tenant: cada mueblería es un Negocio. Todo dato operativo lleva negocioId.
+/// Si el negocio pide la firma del cliente en pantalla.
+enum ModoFirma {
+  NO
+  OPCIONAL
+  OBLIGATORIA
+}
+
+model Negocio {
+  id                String          @id @default(uuid())
+  nombre            String
+  planId            String
+  plan              Plan            @relation(fields: [planId], references: [id])
+  estado            EstadoNegocio   @default(PRUEBA)
+  vigenteHasta      DateTime?
+  creadoEn          DateTime        @default(now())
+  /// Contadores atómicos de folios (por negocio)
+  folioVenta        Int             @default(0)
+  folioRecibo       Int             @default(0)
+  folioCotizacion   Int             @default(0)
+  /// Comisión por defecto (puede sobrescribirse por usuario)
+  comisionVentaPct  Decimal         @default(3) @db.Decimal(5, 2)
+  comisionCobroPct  Decimal         @default(5) @db.Decimal(5, 2)
+  /// Si hay monto fijo, se usa en lugar del porcentaje (por venta / por cobro registrado)
+  comisionVentaFija Decimal?        @db.Decimal(10, 2)
+  comisionCobroFija Decimal?        @db.Decimal(10, 2)
+  /// Firma en pantalla: al registrar un cobro / al vender (obligatoria = requerida para entregar)
+  firmaCobro        ModoFirma       @default(NO)
+  firmaVenta        ModoFirma       @default(NO)
+  firmas            Firma[]
+  usuarios          Usuario[]
+  clientes          Cliente[]
+  productos         Producto[]
+  rutas             Ruta[]
+  ventas            Venta[]
+  abonos            Abono[]
+  rendiciones       Rendicion[]
+  comisiones        Comision[]
+  cotizaciones      Cotizacion[]
+  gastos            Gasto[]
+  pagosMembresia    PagoMembresia[]
+}
+
+model PagoMembresia {
+  id           String   @id @default(uuid())
+  negocioId    String
+  negocio      Negocio  @relation(fields: [negocioId], references: [id])
+  monto        Decimal  @db.Decimal(10, 2)
+  periodoDesde DateTime
+  periodoHasta DateTime
+  referencia   String?
+  creadoEn     DateTime @default(now())
+}
+
+// ───────────── Usuarios ─────────────
+
+enum Rol {
+  DUENO
+  ADMIN
+  VENDEDOR
+  COBRADOR
+  VENDEDOR_COBRADOR
+}
+
+model Usuario {
+  firmasCapturadas  Firma[]
+  id                String   @id @default(uuid())
+  negocioId         String
+  negocio           Negocio  @relation(fields: [negocioId], references: [id])
+  nombre            String
+  email             String   @unique
+  telefono          String?
+  passwordHash      String
+  rol               Rol
+  activo            Boolean  @default(true)
+  tokenVersion      Int      @default(0)
+  /// % de comisión por venta (vendedor) y por cobro (cobrador) para este usuario.
+  comisionVentaPct  Decimal? @db.Decimal(5, 2)
+  comisionCobroPct  Decimal? @db.Decimal(5, 2)
+  /// Monto fijo por venta / por cobro. Tiene prioridad sobre el porcentaje.
+  comisionVentaFija Decimal? @db.Decimal(10, 2)
+  comisionCobroFija Decimal? @db.Decimal(10, 2)
+  creadoEn          DateTime @default(now())
+
+  ventasVendidas       Venta[]      @relation("Vendedor")
+  ventasACobrar        Venta[]      @relation("Cobrador")
+  abonos               Abono[]
+  rutas                Ruta[]
+  rendiciones          Rendicion[]  @relation("RendicionCobrador")
+  rendicionesRecibidas Rendicion[]  @relation("RendicionRecibidaPor")
+  comisiones           Comision[]
+  cotizaciones         Cotizacion[]
+  gastos               Gasto[]      @relation("GastoUsuario")
+  gastosRevisados      Gasto[]      @relation("GastoRevisor")
+  entregas             Venta[]      @relation("Entrega")
+}
+
+// ───────────── Catálogo ─────────────
+
+model Producto {
+  id              String           @id @default(uuid())
+  negocioId       String
+  negocio         Negocio          @relation(fields: [negocioId], references: [id])
+  nombre          String
+  sku             String?
+  costo           Decimal          @db.Decimal(10, 2)
+  precioContado   Decimal          @db.Decimal(10, 2)
+  /// Precio total financiado (ej. costo 1,000 → crédito 4,000)
+  precioCredito   Decimal          @db.Decimal(10, 2)
+  stock           Int              @default(0)
+  activo          Boolean          @default(true)
+  items           VentaItem[]
+  cotizacionItems CotizacionItem[]
+
+  @@unique([negocioId, sku])
+}
+
+// ───────────── Clientes y rutas ─────────────
+
+model Cliente {
+  id                  String       @id @default(uuid())
+  negocioId           String
+  negocio             Negocio      @relation(fields: [negocioId], references: [id])
+  nombre              String
+  telefono            String?
+  domicilio           String
+  referenciaDomicilio String?
+  lat                 Float?
+  lng                 Float?
+  avalNombre          String?
+  avalTelefono        String?
+  notas               String?
+  creadoEn            DateTime     @default(now())
+  ventas              Venta[]
+  cotizaciones        Cotizacion[]
+}
+
+model Ruta {
+  id         String   @id @default(uuid())
+  negocioId  String
+  negocio    Negocio  @relation(fields: [negocioId], references: [id])
+  nombre     String
+  cobradorId String?
+  cobrador   Usuario? @relation(fields: [cobradorId], references: [id])
+  ventas     Venta[]
+}
+
+// ───────────── Ventas a crédito ─────────────
+
+enum Periodicidad {
+  SEMANAL
+  QUINCENAL
+  MENSUAL
+}
+
+enum EstadoVenta {
+  ACTIVA
+  LIQUIDADA
+  CANCELADA
+  RECUPERADA
+}
+
+model Venta {
+  id              String       @id @default(uuid())
+  negocioId       String
+  negocio         Negocio      @relation(fields: [negocioId], references: [id])
+  folio           Int
+  clienteId       String
+  cliente         Cliente      @relation(fields: [clienteId], references: [id])
+  vendedorId      String
+  vendedor        Usuario      @relation("Vendedor", fields: [vendedorId], references: [id])
+  cobradorId      String?
+  cobrador        Usuario?     @relation("Cobrador", fields: [cobradorId], references: [id])
+  rutaId          String?
+  ruta            Ruta?        @relation(fields: [rutaId], references: [id])
+  fecha           DateTime     @default(now())
+  /// Total a crédito (suma de precioCredito de los items)
+  total           Decimal      @db.Decimal(10, 2)
+  /// Costo de mercancía al momento de la venta, para calcular utilidad real
+  costoTotal      Decimal      @db.Decimal(10, 2)
+  enganche        Decimal      @default(0) @db.Decimal(10, 2)
+  /// Lo que falta por cobrar (suma de cuotas pendientes). Se mantiene en transacción.
+  saldo           Decimal      @db.Decimal(10, 2)
+  numPagos        Int
+  montoPago       Decimal      @db.Decimal(10, 2)
+  periodicidad    Periodicidad
+  fechaPrimerPago DateTime
+  estado          EstadoVenta  @default(ACTIVA)
+  /// Entrega física de la mercancía (null = pendiente de entregar)
+  entregadaEn     DateTime?
+  entregadaPorId  String?
+  entregadaPor    Usuario?     @relation("Entrega", fields: [entregadaPorId], references: [id])
+  firma           Firma?
+  notaEntrega     String?
+  cotizacion      Cotizacion?
+  items           VentaItem[]
+  cuotas          Cuota[]
+  abonos          Abono[]
+  comisiones      Comision[]
+
+  @@unique([negocioId, folio])
+  @@index([negocioId, estado])
+  @@index([cobradorId, estado])
+}
+
+model VentaItem {
+  id            String   @id @default(uuid())
+  ventaId       String
+  venta         Venta    @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  productoId    String
+  producto      Producto @relation(fields: [productoId], references: [id])
+  cantidad      Int
+  costo         Decimal  @db.Decimal(10, 2)
+  precioCredito Decimal  @db.Decimal(10, 2)
+}
+
+enum EstadoCuota {
+  PENDIENTE
+  PARCIAL
+  PAGADA
+}
+
+/// Calendario de pagos esperados (una fila por semana/quincena/mes).
+model Cuota {
+  id           String            @id @default(uuid())
+  ventaId      String
+  venta        Venta             @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  numero       Int
+  fechaVence   DateTime
+  monto        Decimal           @db.Decimal(10, 2)
+  montoPagado  Decimal           @default(0) @db.Decimal(10, 2)
+  estado       EstadoCuota       @default(PENDIENTE)
+  aplicaciones AbonoAplicacion[]
+
+  @@unique([ventaId, numero])
+  @@index([fechaVence, estado])
+}
+
+// ───────────── Cobranza ─────────────
+
+enum TipoAbono {
+  ENGANCHE
+  ABONO
+}
+
+enum MetodoPago {
+  EFECTIVO
+  TRANSFERENCIA
+  TARJETA
+  OTRO
+}
+
+/// Pago recibido. Registra QUIÉN PAGÓ y QUIÉN LO COBRÓ.
+model Abono {
+  id            String            @id @default(uuid())
+  negocioId     String
+  negocio       Negocio           @relation(fields: [negocioId], references: [id])
+  ventaId       String
+  venta         Venta             @relation(fields: [ventaId], references: [id])
+  /// Usuario (cobrador/vendedor) que recibió el dinero
+  cobradoPorId  String
+  cobradoPor    Usuario           @relation(fields: [cobradoPorId], references: [id])
+  /// Persona que entregó el dinero (titular, familiar, aval...)
+  pagadoPor     String
+  monto         Decimal           @db.Decimal(10, 2)
+  tipo          TipoAbono         @default(ABONO)
+  metodo        MetodoPago        @default(EFECTIVO)
+  fecha         DateTime          @default(now())
+  folioRecibo   Int
+  nota          String?
+  lat           Float?
+  lng           Float?
+  /// Idempotencia para capturas offline que se sincronizan después
+  idCliente     String            @unique
+  rendicionId   String?
+  rendicion     Rendicion?        @relation(fields: [rendicionId], references: [id])
+  anulado       Boolean           @default(false)
+  anuladoMotivo String?
+  aplicaciones  AbonoAplicacion[]
+  comisiones    Comision[]
+  firma         Firma?
+
+  @@unique([negocioId, folioRecibo])
+  @@index([cobradoPorId, fecha])
+}
+
+/// A qué cuotas se aplicó un abono (permite revertirlo al anularlo).
+model AbonoAplicacion {
+  id      String  @id @default(uuid())
+  abonoId String
+  abono   Abono   @relation(fields: [abonoId], references: [id], onDelete: Cascade)
+  cuotaId String
+  cuota   Cuota   @relation(fields: [cuotaId], references: [id])
+  monto   Decimal @db.Decimal(10, 2)
+}
+
+/// Corte: el cobrador entrega lo cobrado; se compara contra lo registrado.
+model Rendicion {
+  id              String   @id @default(uuid())
+  negocioId       String
+  negocio         Negocio  @relation(fields: [negocioId], references: [id])
+  cobradorId      String
+  cobrador        Usuario  @relation("RendicionCobrador", fields: [cobradorId], references: [id])
+  recibidaPorId   String?
+  recibidaPor     Usuario? @relation("RendicionRecibidaPor", fields: [recibidaPorId], references: [id])
+  fecha           DateTime @default(now())
+  montoRegistrado Decimal  @db.Decimal(10, 2)
+  montoEntregado  Decimal  @db.Decimal(10, 2)
+  /// Gastos aprobados (gasolina, etc.) descontados del dinero que debía entregar
+  gastos          Decimal  @default(0) @db.Decimal(10, 2)
+  diferencia      Decimal  @db.Decimal(10, 2)
+  nota            String?
+  abonos          Abono[]
+  gastosAplicados Gasto[]
+}
+
+// ───────────── Comisiones ─────────────
+
+enum TipoComision {
+  VENTA
+  COBRO
+}
+
+enum EstadoComision {
+  PENDIENTE
+  PAGADA
+  CANCELADA
+}
+
+model Comision {
+  id         String         @id @default(uuid())
+  negocioId  String
+  negocio    Negocio        @relation(fields: [negocioId], references: [id])
+  usuarioId  String
+  usuario    Usuario        @relation(fields: [usuarioId], references: [id])
+  tipo       TipoComision
+  ventaId    String
+  venta      Venta          @relation(fields: [ventaId], references: [id])
+  abonoId    String?
+  abono      Abono?         @relation(fields: [abonoId], references: [id], onDelete: Cascade)
+  /// Venta: total vendido. Cobro: monto del abono.
+  base       Decimal        @db.Decimal(10, 2)
+  porcentaje Decimal        @db.Decimal(5, 2)
+  /// true = monto fijo (porcentaje queda en 0)
+  esFijo     Boolean        @default(false)
+  monto      Decimal        @db.Decimal(10, 2)
+  estado     EstadoComision @default(PENDIENTE)
+  creadoEn   DateTime       @default(now())
+  pagadaEn   DateTime?
+
+  @@index([usuarioId, estado])
+}
+
+// ───────────── Cotizaciones ─────────────
+
+enum EstadoCotizacion {
+  VIGENTE
+  CONVERTIDA
+  CANCELADA
+}
+
+/// Propuesta de venta a crédito; no mueve stock ni genera cobros hasta convertirse en Venta.
+model Cotizacion {
+  id              String           @id @default(uuid())
+  negocioId       String
+  negocio         Negocio          @relation(fields: [negocioId], references: [id])
+  folio           Int
+  /// Cliente existente o prospecto (nombre/teléfono libres)
+  clienteId       String?
+  cliente         Cliente?         @relation(fields: [clienteId], references: [id])
+  nombreCliente   String
+  telefonoCliente String?
+  vendedorId      String
+  vendedor        Usuario          @relation(fields: [vendedorId], references: [id])
+  fecha           DateTime         @default(now())
+  vigenteHasta    DateTime
+  total           Decimal          @db.Decimal(10, 2)
+  enganche        Decimal          @default(0) @db.Decimal(10, 2)
+  numPagos        Int
+  montoPago       Decimal          @db.Decimal(10, 2)
+  periodicidad    Periodicidad
+  fechaPrimerPago DateTime
+  notas           String?
+  estado          EstadoCotizacion @default(VIGENTE)
+  ventaId         String?          @unique
+  venta           Venta?           @relation(fields: [ventaId], references: [id])
+  items           CotizacionItem[]
+
+  @@unique([negocioId, folio])
+  @@index([negocioId, estado])
+}
+
+model CotizacionItem {
+  id            String     @id @default(uuid())
+  cotizacionId  String
+  cotizacion    Cotizacion @relation(fields: [cotizacionId], references: [id], onDelete: Cascade)
+  productoId    String
+  producto      Producto   @relation(fields: [productoId], references: [id])
+  cantidad      Int
+  precioCredito Decimal    @db.Decimal(10, 2)
+}
+
+// ───────────── Gastos de operación ─────────────
+
+enum CategoriaGasto {
+  GASOLINA
+  CASETA
+  VIATICOS
+  MANTENIMIENTO
+  OTRO
+}
+
+enum EstadoGasto {
+  PENDIENTE
+  APROBADO
+  RECHAZADO
+}
+
+/// Gasto hecho por un cobrador/vendedor (p. ej. gasolina). Aprobado, se descuenta en su corte de caja.
+model Gasto {
+  id            String         @id @default(uuid())
+  negocioId     String
+  negocio       Negocio        @relation(fields: [negocioId], references: [id])
+  usuarioId     String
+  usuario       Usuario        @relation("GastoUsuario", fields: [usuarioId], references: [id])
+  categoria     CategoriaGasto
+  monto         Decimal        @db.Decimal(10, 2)
+  fecha         DateTime       @default(now())
+  nota          String?
+  estado        EstadoGasto    @default(PENDIENTE)
+  revisadoPorId String?
+  revisadoPor   Usuario?       @relation("GastoRevisor", fields: [revisadoPorId], references: [id])
+  revisadoEn    DateTime?
+  motivoRechazo String?
+  rendicionId   String?
+  rendicion     Rendicion?     @relation(fields: [rendicionId], references: [id])
+  creadoEn      DateTime       @default(now())
+
+  @@index([negocioId, estado])
+  @@index([usuarioId, fecha])
+}
+
+/// Firma manuscrita en pantalla (PNG) de un cobro o de una venta, con su evidencia.
+model Firma {
+  id             String   @id @default(uuid())
+  negocioId      String
+  negocio        Negocio  @relation(fields: [negocioId], references: [id])
+  abonoId        String?  @unique
+  abono          Abono?   @relation(fields: [abonoId], references: [id])
+  ventaId        String?  @unique
+  venta          Venta?   @relation(fields: [ventaId], references: [id])
+  /// Quién firmó (quien pagó / el cliente)
+  firmante       String
+  /// data:image/png;base64,...
+  imagen         String   @db.Text
+  /// SHA-256 de imagen + datos del documento: detecta alteraciones posteriores
+  hash           String
+  lat            Float?
+  lng            Float?
+  capturadaPorId String
+  capturadaPor   Usuario  @relation(fields: [capturadaPorId], references: [id])
+  creadaEn       DateTime @default(now())
+}

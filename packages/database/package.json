@@ -1,0 +1,31 @@
+{
+  "name": "@muebles/database",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "generate": "prisma generate",
+    "migrate": "dotenv -e ../../apps/api/.env -- prisma migrate dev",
+    "migrate:prod": "dotenv -e ../../apps/api/.env -- prisma migrate deploy",
+    "studio": "dotenv -e ../../apps/api/.env -- prisma studio",
+    "seed": "dotenv -e ../../apps/api/.env -- tsx prisma/seed.ts",
+    "migrate:deploy": "prisma migrate deploy",
+    "seed:prod": "tsx prisma/seed.ts"
+  },
+  "dependencies": {
+    "@prisma/client": "^5.22.0"
+  },
+  "devDependencies": {
+    "prisma": "^5.22.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "dotenv-cli": "^8.0.0"
+  },
+  "main": "./src/generated/client/index.js",
+  "types": "./src/generated/client/index.d.ts",
+  "exports": {
+    ".": {
+      "require": "./src/generated/client/index.js",
+      "types": "./src/generated/client/index.d.ts"
+    }
+  }
+}

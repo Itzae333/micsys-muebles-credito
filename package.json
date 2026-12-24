@@ -1,0 +1,43 @@
+{
+  "name": "micsys-muebles-credito",
+  "version": "0.0.0",
+  "private": true,
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck",
+    "format": "prettier --write \"**/*.{ts,tsx,md,json}\"",
+    "db:generate": "pnpm --filter @muebles/database run generate",
+    "db:migrate": "pnpm --filter @muebles/database run migrate",
+    "db:studio": "pnpm --filter @muebles/database run studio",
+    "db:seed": "pnpm --filter @muebles/database run seed",
+    "setup": "pnpm install && pnpm db:generate && pnpm --filter @muebles/shared build",
+    "seed:demo": "pnpm --filter @muebles/api seed:demo"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.27.0",
+    "cross-env": "^10.1.0",
+    "eslint": "^9.27.0",
+    "prettier": "^3.5.3",
+    "turbo": "^2.5.4",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.33.0"
+  },
+  "engines": {
+    "node": ">=18.17.0",
+    "pnpm": ">=9.0.0"
+  },
+  "packageManager": "pnpm@10.34.1",
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "@nestjs/core",
+      "@prisma/client",
+      "@prisma/engines",
+      "argon2",
+      "esbuild",
+      "prisma"
+    ]
+  }
+}
