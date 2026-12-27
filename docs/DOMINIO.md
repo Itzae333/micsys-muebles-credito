@@ -32,6 +32,27 @@
 - En el corte: **a entregar = cobrado − gastos aprobados** de esa persona. La diferencia se mide contra ese monto. Los gastos sin aprobar no se descuentan (se avisa en pantalla).
 - Un gasto incluido en un corte ya no se puede borrar.
 
+### Corte con saldo negativo (reembolso)
+
+Si los gastos aprobados superan lo cobrado, `aEntregar` es negativo: **la empresa le debe a la persona**. Quien solo tiene gastos aprobados (sin cobros) también aparece en los cortes pendientes. Al cerrar hay que elegir `modo`:
+- `REEMBOLSAR`: la empresa paga; `Rendicion.reembolso = true` y `montoEntregado` es lo que se le pagó.
+- `DIFERIR`: se cierran los cobros y solo los gastos (del más antiguo al más nuevo) que caben en lo cobrado; el resto sigue pendiente para el siguiente corte.
+
+`diferencia` siempre es "a favor de la empresa" si es positiva (sobra dinero, o se pagó de menos en un reembolso).
+
+## Inventario
+
+Las existencias solo cambian por `moverStock` (`apps/api/src/inventario/movimientos.ts`), que además deja un renglón en `MovimientoInventario` (tipo ENTRADA / AJUSTE / VENTA / DEVOLUCION / ENTREGA, cantidad con signo, stock resultante, quién y cuándo). Venta y cancelación/recuperación de venta ya lo usan; editar el stock de un producto a mano queda como AJUSTE. La entrega física al cliente deja un movimiento ENTREGA (cantidad 0, ligado a la venta y al cliente). La bitácora es solo de inserción (no hay API para editar o borrar) y `moverStock` rechaza cualquier movimiento que deje el stock en negativo, así que la suma de movimientos de un producto siempre cuadra con su stock. Filtros y CSV en Inventario → Movimientos.
+- **Lista de surtido** (`Compra` en BORRADOR): lo que el dueño piensa comprar; no mueve el stock. Se puede armar con los productos de poco stock (`/inventario/sugerido`).
+- **Recepción** (`POST /compras/:id/recibir`): lo que de verdad llegó (puede ser menos o más, o incluir productos no listados) y el costo del lote. Se reclama BORRADOR→RECIBIDA antes de sumar, así no se suma dos veces. El costo del producto pasa a ser el del último lote.
+- **Entrada directa** (`POST /inventario/entrada`): lo mismo sin lista previa.
+- **Ajuste** (`POST /inventario/ajuste`): conteo físico con motivo obligatorio.
+- Todo es solo de DUENO/ADMIN. `OcultarCostoInterceptor` quita `costo` y `costoTotal` de cualquier respuesta a vendedores y cobradores.
+
+## Ubicación de clientes
+
+`Cliente.lat/lng` es el pin exacto. Se fija con GPS en la puerta, buscando la dirección (OpenStreetMap/Nominatim, solo al pulsar "Buscar": envía ese texto a un tercero) o moviendo el pin. `PATCH /clientes/:id/ubicacion` lo pueden usar también los cobradores, pero solo sobre clientes de su ruta. Sin pin, "Mapa" solo busca el texto y puede mostrar varios lugares; con pin, "Cómo llegar" abre Google Maps al punto exacto.
+
 ## Firma en pantalla
 
 Cada negocio configura (Membresía, solo el dueño) si pide la firma del cliente: `firmaCobro` (en cada abono) y `firmaVenta` (en la venta) con modo `NO` / `OPCIONAL` / `OBLIGATORIA`. La firma es un PNG (≤ 100 KB) en la tabla `Firma`, con SHA-256 del contenido y del documento (folio, monto, fecha), el usuario que la capturó y la ubicación si hay permiso.

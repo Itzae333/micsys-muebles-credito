@@ -1,5 +1,5 @@
-import { Body, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
-import { actualizarClienteSchema, clienteSchema } from '@muebles/shared';
+import { Body, Controller, ForbiddenException, Get, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { actualizarClienteSchema, clienteSchema, ubicacionClienteSchema } from '@muebles/shared';
 import type { ClienteInput } from '@muebles/shared';
 import type { z } from 'zod';
 import type { AuthUser } from '../common/auth-user';
@@ -67,5 +67,25 @@ export class ClientesController {
     const c = await this.prisma.cliente.findFirst({ where: { id, negocioId: u.negocioId } });
     if (!c) throw new NotFoundException('Cliente no encontrado');
     return this.prisma.cliente.update({ where: { id }, data: b });
+  }
+
+  /**
+   * Fija el pin exacto del domicilio. Lo pueden hacer también los cobradores: son quienes están en la puerta.
+   * Un cobrador solo ubica clientes con una cuenta asignada a él.
+   */
+  @Roles('DUENO', 'ADMIN', 'VENDEDOR', 'COBRADOR', 'VENDEDOR_COBRADOR')
+  @Patch(':id/ubicacion')
+  async ubicar(
+    @CurrentUser() u: AuthUser,
+    @Param('id', ParseUUIDPipe) id: string,
+    @Body(new ZodPipe(ubicacionClienteSchema)) b: z.infer<typeof ubicacionClienteSchema>,
+  ) {
+    const c = await this.prisma.cliente.findFirst({ where: { id, negocioId: u.negocioId }, select: { id: true } });
+    if (!c) throw new NotFoundException('Cliente no encontrado');
+    if (u.rol === 'COBRADOR') {
+      const suyo = await this.prisma.venta.findFirst({ where: { clienteId: id, negocioId: u.negocioId, cobradorId: u.id }, select: { id: true } });
+      if (!suyo) throw new ForbiddenException('Solo puedes ubicar clientes de tu ruta');
+    }
+    return this.prisma.cliente.update({ where: { id }, data: b, select: { id: true, lat: true, lng: true } });
   }
 }

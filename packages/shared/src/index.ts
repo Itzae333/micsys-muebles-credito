@@ -72,6 +72,37 @@ export const productoSchema = z.object({
 export type ProductoInput = z.infer<typeof productoSchema>;
 export const actualizarProductoSchema = productoSchema.partial();
 
+// ───────────── Inventario: surtido, entradas y ajustes ─────────────
+const cantidadCompra = z.number().int().positive().max(100_000);
+const costoUnitario = z.number().min(0).max(10_000_000);
+/** Lista de surtido: lo que el dueño piensa comprar. */
+export const crearCompraSchema = z.object({
+  proveedor: z.string().max(120).nullable().optional(),
+  nota: z.string().max(500).nullable().optional(),
+  items: z.array(z.object({ productoId: z.string().uuid(), cantidad: cantidadCompra })).min(1).max(200),
+});
+export type CrearCompraInput = z.infer<typeof crearCompraSchema>;
+export const actualizarCompraSchema = crearCompraSchema.partial();
+/** Recepción: lo que de verdad llegó a la bodega (puede diferir de la lista, o incluir productos no listados). */
+export const recibirCompraSchema = z.object({
+  nota: z.string().max(500).nullable().optional(),
+  items: z.array(z.object({ productoId: z.string().uuid(), cantidadRecibida: z.number().int().min(0).max(100_000), costo: costoUnitario.optional() })).min(1).max(200),
+});
+export type RecibirCompraInput = z.infer<typeof recibirCompraSchema>;
+/** Entrada directa (sin lista previa). */
+export const entradaDirectaSchema = z.object({
+  proveedor: z.string().max(120).nullable().optional(),
+  nota: z.string().max(500).nullable().optional(),
+  items: z.array(z.object({ productoId: z.string().uuid(), cantidad: cantidadCompra, costo: costoUnitario.optional() })).min(1).max(200),
+});
+export type EntradaDirectaInput = z.infer<typeof entradaDirectaSchema>;
+export const ajusteInventarioSchema = z.object({
+  productoId: z.string().uuid(),
+  stockNuevo: z.number().int().min(0).max(1_000_000),
+  motivo: z.string().min(3).max(200),
+});
+export type AjusteInventarioInput = z.infer<typeof ajusteInventarioSchema>;
+
 // ───────────── Clientes y rutas ─────────────
 export const clienteSchema = z.object({
   nombre: z.string().min(2).max(160),
@@ -86,6 +117,9 @@ export const clienteSchema = z.object({
 });
 export type ClienteInput = z.infer<typeof clienteSchema>;
 export const actualizarClienteSchema = clienteSchema.partial();
+
+/** Fijar la ubicación exacta (pin) de un cliente. */
+export const ubicacionClienteSchema = z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180) });
 
 export const rutaSchema = z.object({
   nombre: z.string().min(2).max(120),
@@ -219,7 +253,13 @@ export const anularAbonoSchema = z.object({ motivo: z.string().min(3).max(300) }
 
 export const crearRendicionSchema = z.object({
   cobradorId: z.string().uuid(),
+  /** Lo que la persona entrega; si hay reembolso, lo que la empresa le paga a ella. */
   montoEntregado: z.number().min(0),
+  /**
+   * Solo cuando los gastos aprobados superan lo cobrado:
+   * REEMBOLSAR = la empresa paga la diferencia; DIFERIR = se cierran solo los gastos que alcanzan y el resto queda para el siguiente corte.
+   */
+  modo: z.enum(['REEMBOLSAR', 'DIFERIR']).optional(),
   nota: z.string().max(500).optional(),
 });
 export type CrearRendicionInput = z.infer<typeof crearRendicionSchema>;

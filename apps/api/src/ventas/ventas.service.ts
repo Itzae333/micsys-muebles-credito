@@ -12,6 +12,7 @@ import type { Prisma } from '@muebles/database';
 import type { AuthUser } from '../common/auth-user';
 import { montoComisionCents, resolverRegla } from '../common/comision';
 import { cents, dec } from '../common/dinero';
+import { moverStock } from '../inventario/movimientos';
 import { MembresiaService } from '../membresia/membresia.service';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -180,7 +181,7 @@ export class VentasService {
       });
 
       for (const [pid, cant] of pedido) {
-        await tx.producto.update({ where: { id: pid }, data: { stock: { decrement: cant } } });
+        await moverStock(tx, { negocioId: u.negocioId, productoId: pid, delta: -cant, tipo: 'VENTA', usuarioId: u.id, ventaId: venta.id });
       }
 
       // El enganche es dinero recibido por el vendedor: entra a su corte como un abono tipo ENGANCHE.
@@ -241,7 +242,7 @@ export class VentasService {
     return this.prisma.$transaction(async (tx) => {
       // Mueble de regreso al inventario.
       for (const i of v.items) {
-        await tx.producto.update({ where: { id: i.productoId }, data: { stock: { increment: i.cantidad } } });
+        await moverStock(tx, { negocioId: u.negocioId, productoId: i.productoId, delta: i.cantidad, tipo: 'DEVOLUCION', usuarioId: u.id, ventaId: v.id, nota: `Venta ${input.estado === 'CANCELADA' ? 'cancelada' : 'recuperada'}` });
       }
       // Comisiones de venta aún no pagadas dejan de proceder.
       await tx.comision.updateMany({
@@ -266,16 +267,22 @@ export class VentasService {
   async entregar(u: AuthUser, id: string, input: EntregarVentaInput) {
     const v = await this.prisma.venta.findFirst({
       where: { AND: [this.alcance(u), { id }] },
-      select: { firma: { select: { id: true } }, negocio: { select: { firmaVenta: true } } },
+      select: { firma: { select: { id: true } }, negocio: { select: { firmaVenta: true } }, items: { select: { productoId: true, cantidad: true } } },
     });
     if (v?.negocio.firmaVenta === 'OBLIGATORIA' && !v.firma) {
       throw new BadRequestException('Falta la firma del cliente: pídela antes de marcar la entrega');
     }
-    const r = await this.prisma.venta.updateMany({
-      where: { AND: [this.alcance(u), { id, estado: 'ACTIVA', entregadaEn: null }] },
-      data: { entregadaEn: new Date(), entregadaPorId: u.id, notaEntrega: input.nota ?? null },
+    await this.prisma.$transaction(async (tx) => {
+      const r = await tx.venta.updateMany({
+        where: { AND: [this.alcance(u), { id, estado: 'ACTIVA', entregadaEn: null }] },
+        data: { entregadaEn: new Date(), entregadaPorId: u.id, notaEntrega: input.nota ?? null },
+      });
+      if (r.count === 0) throw new BadRequestException('La venta no existe, no está activa o ya se entregó');
+      // Bitácora: quién sacó qué de la bodega hacia el cliente (el stock ya se descontó al vender).
+      for (const i of v?.items ?? []) {
+        await moverStock(tx, { negocioId: u.negocioId, productoId: i.productoId, delta: 0, tipo: 'ENTREGA', usuarioId: u.id, ventaId: id, nota: `Entrega al cliente (${i.cantidad} pza)${input.nota ? ` · ${input.nota}` : ''}` });
+      }
     });
-    if (r.count === 0) throw new BadRequestException('La venta no existe, no está activa o ya se entregó');
     return this.obtener(u, id);
   }
 

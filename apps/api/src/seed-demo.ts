@@ -58,8 +58,12 @@ async function main() {
   await prisma.usuario.update({ where: { id: pedro.id }, data: { comisionCobroFija: 10 } });
 
   const nid = admin.negocioId;
-  const prod = async (nombre: string, costo: number, precioContado: number, precioCredito: number, stock: number) =>
-    prisma.producto.create({ data: { negocioId: nid, nombre, costo, precioContado, precioCredito, stock } });
+  const prod = async (nombre: string, costo: number, precioContado: number, precioCredito: number, stock: number) => {
+    const p = await prisma.producto.create({ data: { negocioId: nid, nombre, costo, precioContado, precioCredito, stock } });
+    // También el inventario inicial queda en la bitácora.
+    await prisma.movimientoInventario.create({ data: { negocioId: nid, productoId: p.id, tipo: 'ENTRADA', cantidad: stock, stockDespues: stock, costo, usuarioId: dueno.id, nota: 'Inventario inicial' } });
+    return p;
+  };
   const colchon = await prod('Colchón matrimonial', 1000, 2200, 4000, 20);
   const comedor = await prod('Comedor 4 sillas', 2500, 4800, 9000, 8);
   const ropero = await prod('Ropero 3 puertas', 1800, 3500, 6500, 10);

@@ -8,6 +8,7 @@ import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { fecha } from '@/lib/format';
 import { ClienteForm } from '@/components/cliente-form';
+import { UbicacionCliente } from '@/components/ubicacion-cliente';
 import type { Cliente } from '@/components/cliente-form';
 import { Badge, Button, Card, Cargando, Dinero, ErrorMsg, Modal, Tabla, Td, Titulo, tonoVenta } from '@/components/ui';
 
@@ -21,7 +22,6 @@ export default function ClienteDetalle() {
   const c = q.data;
   if (q.isLoading) return <Cargando />;
   if (!c) return <ErrorMsg e={q.error} />;
-  const mapa = c.lat != null ? `${c.lat},${c.lng}` : encodeURIComponent(c.domicilio);
   return (
     <>
       <Titulo acciones={usuario && puedeVender(usuario.rol) && <Button variante="secundario" onClick={() => setEditar(true)}>Editar</Button>}>{c.nombre}</Titulo>
@@ -29,12 +29,15 @@ export default function ClienteDetalle() {
         <Card titulo="Datos">
           <dl className="space-y-2 text-sm">
             <div><dt className="text-xs text-gray-500">Teléfono</dt><dd>{c.telefono ?? '—'}</dd></div>
-            <div><dt className="text-xs text-gray-500">Domicilio</dt><dd>{c.domicilio}{c.referenciaDomicilio && <span className="block text-gray-500">{c.referenciaDomicilio}</span>}<a className="text-brand-700 underline" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${mapa}`}>Ver en mapa</a></dd></div>
+            <div><dt className="text-xs text-gray-500">Domicilio</dt><dd>{c.domicilio}{c.referenciaDomicilio && <span className="block text-gray-500">{c.referenciaDomicilio}</span>}</dd></div>
             <div><dt className="text-xs text-gray-500">Aval</dt><dd>{c.avalNombre ?? '—'} {c.avalTelefono}</dd></div>
             {c.notas && <div><dt className="text-xs text-gray-500">Notas</dt><dd>{c.notas}</dd></div>}
           </dl>
         </Card>
-        <Card titulo="Compras a crédito" className="lg:col-span-2">
+        <Card titulo="Ubicación">
+          <UbicacionCliente key={`${c.lat}-${c.lng}`} cliente={c} />
+        </Card>
+        <Card titulo="Compras a crédito" className="lg:col-span-1">
           <Tabla cabeceras={['Venta', 'Fecha', 'Total', 'Saldo', 'Estado']} vacio={c.ventas.length ? undefined : 'Aún no tiene compras'}>
             {c.ventas.map((v) => (
               <tr key={v.id}>

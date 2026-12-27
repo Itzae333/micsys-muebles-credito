@@ -13,6 +13,7 @@ interface Detalle {
   gastos: string;
   gastosAplicados: Array<{ id: string; categoria: string; monto: string; nota: string | null }>;
   diferencia: string;
+  reembolso: boolean;
   nota: string | null;
   cobrador: { nombre: string };
   recibidaPor: { nombre: string } | null;
@@ -55,14 +56,14 @@ export default function DetalleCorte() {
             </div>
           )}
           <div>
-            <dt className="text-xs text-gray-500">Entregado</dt>
+            <dt className="text-xs text-gray-500">{r.reembolso ? 'Reembolsado a la persona' : 'Entregado'}</dt>
             <dd>
               <Dinero v={r.montoEntregado} />
             </dd>
           </div>
           <div>
             <dt className="text-xs text-gray-500">Diferencia</dt>
-            <dd className={Number(r.diferencia) < 0 ? 'font-semibold text-red-700' : ''}>
+            <dd className={(r.reembolso ? Number(r.diferencia) > 0 : Number(r.diferencia) < 0) ? 'font-semibold text-red-700' : ''}>
               <Dinero v={r.diferencia} />
             </dd>
           </div>

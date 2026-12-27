@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { APP_GUARD } from '@nestjs/core';
+import { APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
+import { OcultarCostoInterceptor } from './common/ocultar-costo.interceptor';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module';
 import { ClientesModule } from './clientes/clientes.module';
@@ -9,6 +10,7 @@ import { ComisionesModule } from './comisiones/comisiones.module';
 import { CotizacionesModule } from './cotizaciones/cotizaciones.module';
 import { JwtAuthGuard, MembresiaGuard, RolesGuard } from './common/guards';
 import { GastosModule } from './gastos/gastos.module';
+import { InventarioModule } from './inventario/inventario.module';
 import { HealthController } from './health/health.controller';
 import { MembresiaModule } from './membresia/membresia.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -34,6 +36,7 @@ import { VentasModule } from './ventas/ventas.module';
     CobranzaModule,
     ComisionesModule,
     GastosModule,
+    InventarioModule,
     ReportesModule,
   ],
   controllers: [HealthController],
@@ -42,6 +45,7 @@ import { VentasModule } from './ventas/ventas.module';
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RolesGuard },
     { provide: APP_GUARD, useClass: MembresiaGuard },
+    { provide: APP_INTERCEPTOR, useClass: OcultarCostoInterceptor },
   ],
 })
 export class AppModule {}

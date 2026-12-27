@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { api } from '@/lib/api';
+import { SelectorUbicacion } from './mapa';
 import { Button, ErrorMsg, Field, Input } from './ui';
 
 export interface Cliente {
@@ -33,6 +34,7 @@ export function ClienteForm({ inicial, onGuardado }: { inicial?: Cliente; onGuar
   });
   const [error, setError] = useState<unknown>();
   const [enviando, setEnviando] = useState(false);
+  const [mapaAbierto, setMapaAbierto] = useState(false);
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
   function ubicar() {
@@ -71,14 +73,16 @@ export function ClienteForm({ inicial, onGuardado }: { inicial?: Cliente; onGuar
   }
 
   return (
+    <>
     <form onSubmit={enviar} className="space-y-3">
       <Field label="Nombre completo"><Input required value={f.nombre} onChange={set('nombre')} /></Field>
       <Field label="Teléfono"><Input type="tel" value={f.telefono} onChange={set('telefono')} /></Field>
       <Field label="Domicilio"><Input required value={f.domicilio} onChange={set('domicilio')} /></Field>
       <Field label="Referencias del domicilio" hint="Color de casa, entre calles, tienda cercana…"><Input value={f.referenciaDomicilio} onChange={set('referenciaDomicilio')} /></Field>
-      <div className="flex items-center gap-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2 text-sm">
         <Button type="button" variante="secundario" tam="sm" onClick={ubicar}>📍 Usar mi ubicación actual</Button>
-        {f.lat != null && <span className="text-gray-600">{f.lat.toFixed(5)}, {f.lng?.toFixed(5)}</span>}
+        <Button type="button" variante="secundario" tam="sm" onClick={() => setMapaAbierto(true)}>🗺️ Elegir en el mapa</Button>
+        {f.lat != null ? <span className="text-green-700">✓ Ubicación exacta guardada</span> : <span className="text-amber-700">Sin ubicación exacta</span>}
       </div>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="Aval"><Input value={f.avalNombre} onChange={set('avalNombre')} /></Field>
@@ -88,5 +92,13 @@ export function ClienteForm({ inicial, onGuardado }: { inicial?: Cliente; onGuar
       <ErrorMsg e={error} />
       <Button type="submit" disabled={enviando} className="w-full">{enviando ? 'Guardando…' : 'Guardar cliente'}</Button>
     </form>
+    <SelectorUbicacion
+      abierto={mapaAbierto}
+      inicial={f.lat != null && f.lng != null ? { lat: f.lat, lng: f.lng } : null}
+      domicilio={f.domicilio}
+      onGuardar={(p) => setF((x) => ({ ...x, lat: p.lat, lng: p.lng }))}
+      onCerrar={() => setMapaAbierto(false)}
+    />
+    </>
   );
 }

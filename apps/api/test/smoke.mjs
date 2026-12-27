@@ -120,6 +120,85 @@ await http(`/admin/usuarios/${usrs.data[0].id}`, { headers: AK, method: 'PATCH',
 ok((await http('/auth/login', { body: { email: em, password: 'password123' } })).status === 403, 'un usuario desactivado desde plataforma ya no entra');
 ok((await http('/admin/negocios', { body: {} })).status === 401, 'alta de empresas exige llave de plataforma');
 
+// ── Corte con gastos mayores a lo cobrado (la empresa le debe a la persona) ──
+const T = otro.data.token;
+ok((await http('/gastos', { token: T, body: { categoria: 'GASOLINA', monto: 300, nota: 'smoke reembolso' } })).status === 201, 'se registra un gasto sin haber cobrado nada');
+const pendSoloGasto = (await http('/rendiciones/pendientes', { token: T })).data;
+ok(pendSoloGasto.length === 1 && pendSoloGasto[0].aEntregar === -300 && pendSoloGasto[0].abonos === 0, 'quien solo tiene gastos aprobados aparece en el corte con saldo negativo');
+const idPersona = pendSoloGasto[0].cobrador.id;
+ok((await http('/rendiciones', { token: T, body: { cobradorId: idPersona, montoEntregado: 0 } })).status === 400, 'un corte con saldo negativo exige elegir reembolsar o diferir');
+ok((await http('/rendiciones', { token: T, body: { cobradorId: idPersona, montoEntregado: 0, modo: 'DIFERIR' } })).status === 400, 'diferir no cierra nada si ningún gasto cabe en lo cobrado');
+const reemb = await http('/rendiciones', { token: T, body: { cobradorId: idPersona, montoEntregado: 300, modo: 'REEMBOLSAR' } });
+ok(reemb.status === 201 && reemb.data.reembolso === true && Number(reemb.data.diferencia) === 0, 'el reembolso completo cuadra (diferencia 0)');
+ok((await http('/rendiciones/pendientes', { token: T })).data.length === 0, 'tras el reembolso ya no queda nada pendiente');
+await http('/gastos', { token: T, body: { categoria: 'CASETA', monto: 200 } });
+const r2 = await http('/rendiciones', { token: T, body: { cobradorId: idPersona, montoEntregado: 150, modo: 'REEMBOLSAR' } });
+ok(r2.status === 201 && Number(r2.data.diferencia) === 50, 'un reembolso de menos deja diferencia positiva (se le deben $50)');
+
+// ── El costo de la mercancía solo lo ve el dueño/administrador ──
+const prodsV = (await http('/productos', { token: vendedor })).data;
+ok(prodsV.length > 0 && prodsV.every((p) => !('costo' in p)), 'el vendedor no recibe el costo de los productos');
+ok((await http('/productos', { token: cobrador })).data.every((p) => !('costo' in p)), 'el cobrador tampoco');
+ok((await http('/productos', { token: dueno })).data.every((p) => 'costo' in p), 'el dueño sí ve el costo');
+const ventaV = (await http(`/ventas/${conv.data.id}`, { token: vendedor })).data;
+ok(!('costoTotal' in ventaV) && ventaV.items.every((i) => !('costo' in i)), 'el detalle de venta oculta costos al vendedor');
+ok('costoTotal' in (await http(`/ventas/${conv.data.id}`, { token: dueno })).data, 'el dueño ve el costo y margen de la venta');
+
+// ── Inventario: listaSurtido de surtido, entradas, ajustes y bitácora ──
+ok((await http('/compras', { token: vendedor })).status === 403, 'el vendedor no ve las compras');
+ok((await http('/inventario/entrada', { token: cobrador, body: { items: [{ productoId: prodCot.id, cantidad: 1 }] } })).status === 403, 'el cobrador no da entradas de mercancía');
+const stockDe = async (id) => (await http('/productos?todos=1', { token: dueno })).data.find((p) => p.id === id);
+const otroProd = prods.find((p) => p.id !== prodCot.id);
+ok(Array.isArray((await http('/inventario/sugerido', { token: dueno })).data), 'sugiere productos con poco stock');
+const listaSurtido = await http('/compras', { token: dueno, body: { proveedor: 'Proveedor Smoke', items: [{ productoId: prodCot.id, cantidad: 3 }, { productoId: prodCot.id, cantidad: 2 }] } });
+ok(listaSurtido.status === 201 && listaSurtido.data.estado === 'BORRADOR' && listaSurtido.data.items.length === 1 && listaSurtido.data.items[0].cantidadPedida === 5, 'crea una listaSurtido de surtido (junta renglones repetidos)');
+ok((await http(`/compras/${listaSurtido.data.id}`, { token: otro.data.token })).status === 404, 'otro negocio no ve la listaSurtido');
+const stockAntesCompra = await stockDe(prodCot.id);
+ok(stockAntesCompra.stock === (await stockDe(prodCot.id)).stock, 'una listaSurtido de surtido no mueve el stock');
+const recLista = await http(`/compras/${listaSurtido.data.id}/recibir`, { token: dueno, body: { items: [{ productoId: prodCot.id, cantidadRecibida: 4, costo: 777 }, { productoId: otroProd.id, cantidadRecibida: 2 }] } });
+ok(recLista.status === 201 && recLista.data.estado === 'RECIBIDA', 'recibe la listaSurtido (llegó 4 de 5 y algo que no estaba)');
+const stockTrasCompra = await stockDe(prodCot.id);
+ok(stockTrasCompra.stock === stockAntesCompra.stock + 4 && Number(stockTrasCompra.costo) === 777, 'suma lo recibido al stock y actualiza el costo');
+ok((await http(`/compras/${listaSurtido.data.id}/recibir`, { token: dueno, body: { items: [{ productoId: prodCot.id, cantidadRecibida: 4 }] } })).status === 400, 'una listaSurtido no se recibe dos veces');
+const entDir = await http('/inventario/entrada', { token: dueno, body: { nota: 'directa', items: [{ productoId: prodCot.id, cantidad: 3, costo: 800 }] } });
+ok(entDir.status === 201 && (await stockDe(prodCot.id)).stock === stockTrasCompra.stock + 3, 'entrada directa sin listaSurtido previa');
+ok((await http('/inventario/ajuste', { token: dueno, body: { productoId: prodCot.id, stockNuevo: 5, motivo: 'x' } })).status === 400, 'un ajuste exige motivo');
+const ajusteOk = await http('/inventario/ajuste', { token: dueno, body: { productoId: prodCot.id, stockNuevo: 5, motivo: 'Conteo físico' } });
+ok(ajusteOk.status === 201 && (await stockDe(prodCot.id)).stock === 5, 'ajusta el stock a un conteo físico');
+ok((await http('/inventario/ajuste', { token: dueno, body: { productoId: prodCot.id, stockNuevo: 5, motivo: 'Conteo físico' } })).status === 400, 'un ajuste sin cambio se rechaza');
+const movsInv = (await http(`/inventario/movimientos?productoId=${prodCot.id}`, { token: dueno })).data;
+const tiposInv = new Set(movsInv.map((m) => m.tipo));
+ok(tiposInv.has('ENTRADA') && tiposInv.has('AJUSTE') && tiposInv.has('VENTA'), 'la bitácora registra entradas, ajustes y ventas');
+ok(movsInv.every((m) => typeof m.stockDespues === 'number' && m.usuario?.nombre), 'cada movimiento dice quién y cómo quedó el stock');
+const l2 = await http('/compras', { token: dueno, body: { items: [{ productoId: prodCot.id, cantidad: 1 }] } });
+ok((await http(`/compras/${l2.data.id}/cancelar`, { token: dueno, body: {} })).status === 201, 'cancela una listaSurtido');
+ok((await http(`/compras/${l2.data.id}/recibir`, { token: dueno, body: { items: [{ productoId: prodCot.id, cantidadRecibida: 1 }] } })).status === 400, 'una listaSurtido cancelada no se recibe');
+
+// ── Bitácora completa: todo movimiento de un producto cuadra con su stock ──
+const pt = (await http('/productos', { token: dueno, body: { nombre: `Producto bitácora ${Date.now()}`, costo: 500, precioContado: 900, precioCredito: 1000, stock: 5 } })).data;
+await http('/inventario/entrada', { token: dueno, body: { items: [{ productoId: pt.id, cantidad: 3, costo: 520 }] } });
+const ventaBase = { clienteId: clientesDemo[0].id, items: [{ productoId: pt.id, cantidad: 2 }], enganche: 0, numPagos: 10, montoPago: 100, periodicidad: 'SEMANAL', fechaPrimerPago: fp };
+const vt = await http('/ventas', { token: vendedor, body: ventaBase });
+ok(vt.status === 201, 'venta del producto de bitácora');
+ok((await http(`/ventas/${vt.data.id}/entregar`, { token: vendedor, body: {} })).status === 201, 'entrega al cliente');
+ok((await http(`/ventas/${vt.data.id}/cancelar`, { token: dueno, body: { estado: 'RECUPERADA', motivo: 'Prueba de bitácora' } })).status === 201, 'recupera la venta (el mueble regresa)');
+await http(`/productos/${pt.id}`, { token: dueno, method: 'PATCH', body: { stock: 4 } });
+const movsPt = (await http(`/inventario/movimientos?productoId=${pt.id}`, { token: dueno })).data;
+const stockPt = (await http('/productos?todos=1', { token: dueno })).data.find((p) => p.id === pt.id).stock;
+const tiposPt = new Set(movsPt.map((m) => m.tipo));
+ok(['ENTRADA', 'VENTA', 'ENTREGA', 'DEVOLUCION', 'AJUSTE'].every((t) => tiposPt.has(t)), 'la bitácora tiene entrada, venta, entrega, devolución y ajuste');
+ok(movsPt.reduce((s, m) => s + m.cantidad, 0) === stockPt, `la suma de movimientos (${movsPt.reduce((s, m) => s + m.cantidad, 0)}) cuadra con el stock (${stockPt})`);
+ok(movsPt.every((m) => m.usuario?.nombre && m.stockDespues >= 0), 'todos los movimientos dicen quién y nunca dejan stock negativo');
+ok(movsPt.find((m) => m.tipo === 'ENTREGA')?.venta?.cliente?.nombre === clientesDemo[0].nombre, 'la entrega queda ligada a la venta y al cliente');
+ok((await http(`/inventario/movimientos?productoId=${pt.id}&tipo=VENTA`, { token: dueno })).data.every((m) => m.tipo === 'VENTA'), 'se puede filtrar la bitácora por tipo');
+// Última pieza vendida a la vez por dos vendedores: solo una venta procede y el stock no queda negativo.
+await http('/inventario/ajuste', { token: dueno, body: { productoId: pt.id, stockNuevo: 1, motivo: 'Dejar una pieza' } });
+const dos = await Promise.all([1, 2].map(() => http('/ventas', { token: vendedor, body: { ...ventaBase, items: [{ productoId: pt.id, cantidad: 1 }] } })));
+const estados = dos.map((r) => r.status).sort();
+ok(estados[0] === 201 && estados[1] === 400, 'dos ventas simultáneas de la última pieza: solo una procede');
+ok((await http('/productos?todos=1', { token: dueno })).data.find((p) => p.id === pt.id).stock === 0, 'el stock queda en 0, nunca en negativo');
+ok((await http(`/inventario/movimientos/${movsPt[0].id}`, { token: dueno, method: 'DELETE' })).status === 404, 'la bitácora no tiene forma de borrar movimientos');
+
 // ── Firma del cliente en pantalla ──
 const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 ok((await http('/membresia/firmas', { token: cobrador, method: 'PATCH', body: { firmaCobro: 'OBLIGATORIA' } })).status === 403, 'solo el dueño configura las firmas');

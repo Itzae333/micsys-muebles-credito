@@ -8,6 +8,7 @@ import { useAuth } from '@/lib/auth';
 import { fechaDia, fechaHora, money } from '@/lib/format';
 import { descartarPendiente, sincronizar, usePendientes } from '@/lib/offline';
 import type { ResultadoAbono } from '@/lib/offline';
+import { UbicacionCliente } from '@/components/ubicacion-cliente';
 import { FormCobro } from '@/components/form-cobro';
 import { Alerta, Badge, Button, Card, Cargando, ErrorMsg, Input, Modal, Select, Stat, Titulo, tonoCobro } from '@/components/ui';
 
@@ -45,6 +46,7 @@ export default function Cobranza() {
   const [busca, setBusca] = useState('');
   const [filtro, setFiltro] = useState<'TODAS' | 'VENCIDA' | 'HOY'>('TODAS');
   const [cobrando, setCobrando] = useState<Cuenta | null>(null);
+  const [mapaDe, setMapaDe] = useState<Cuenta | null>(null);
   const [ok, setOk] = useState<{ cuenta: Cuenta; r: ResultadoAbono; monto: number } | null>(null);
   const pendientes = usePendientes();
 
@@ -125,7 +127,7 @@ export default function Cobranza() {
       {ruta.isLoading && <Cargando />}
       <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
         {lista.map((c) => {
-          const mapa = c.cliente.lat != null && c.cliente.lng != null ? `${c.cliente.lat},${c.cliente.lng}` : encodeURIComponent(c.cliente.domicilio);
+          const sinPin = c.cliente.lat == null || c.cliente.lng == null;
           return (
             <article key={c.ventaId} className="rounded-xl border border-gray-200 bg-white p-4 shadow-sm">
               <div className="flex items-start justify-between gap-2">
@@ -144,7 +146,9 @@ export default function Cobranza() {
               <p className="mt-1 text-xs text-gray-500">Venta #{c.folio}{c.ruta ? ` · ${c.ruta.nombre}` : ''}{admin && c.cobrador ? ` · ${c.cobrador.nombre}` : ''}</p>
               <div className="mt-3 flex flex-wrap gap-2">
                 <Button onClick={() => setCobrando(c)} className="flex-1">Cobrar</Button>
-                <a className="inline-flex items-center rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50" target="_blank" rel="noreferrer" href={`https://www.google.com/maps/search/?api=1&query=${mapa}`}>📍 Mapa</a>
+                <Button variante="secundario" onClick={() => setMapaDe(c)} title={sinPin ? 'Sin ubicación exacta' : 'Ver mapa y cómo llegar'}>
+                  📍 Mapa{sinPin && <span className="text-amber-600" aria-label="sin ubicación exacta">⚠</span>}
+                </Button>
                 {c.cliente.telefono && <a className="inline-flex items-center rounded-lg border border-gray-300 px-3 py-2 text-sm hover:bg-gray-50" href={`tel:${c.cliente.telefono}`}>📞</a>}
               </div>
             </article>
@@ -152,6 +156,15 @@ export default function Cobranza() {
         })}
       </div>
       {!ruta.isLoading && lista.length === 0 && <p className="py-10 text-center text-sm text-gray-500">No hay cuentas con ese filtro.</p>}
+
+      <Modal abierto={!!mapaDe} titulo={mapaDe ? `Ubicación de ${mapaDe.cliente.nombre}` : ''} onCerrar={() => setMapaDe(null)}>
+        {mapaDe && (
+          <div className="space-y-2">
+            <p className="text-sm text-gray-600">{mapaDe.cliente.domicilio}{mapaDe.cliente.referenciaDomicilio ? ` · Ref: ${mapaDe.cliente.referenciaDomicilio}` : ''}</p>
+            <UbicacionCliente key={`${mapaDe.cliente.lat}-${mapaDe.cliente.lng}`} cliente={mapaDe.cliente} />
+          </div>
+        )}
+      </Modal>
 
       <Modal abierto={!!cobrando} titulo={cobrando ? `Cobrar a ${cobrando.cliente.nombre}` : ''} onCerrar={() => setCobrando(null)}>
         {cobrando && (

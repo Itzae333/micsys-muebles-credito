@@ -32,6 +32,7 @@ const ITEMS: Item[] = [
   { href: '/cartera', texto: 'Cartera vencida', icono: 'cartera', visible: esAdmin },
   { href: '/abonos', texto: 'Cobros', icono: 'cobros', visible: () => true },
   { href: '/productos', texto: 'Productos', icono: 'productos', visible: () => true },
+  { href: '/inventario', texto: 'Inventario', icono: 'productos', visible: esAdmin },
   { href: '/rutas', texto: 'Rutas', icono: 'rutas', visible: esAdmin },
   { href: '/usuarios', texto: 'Usuarios', icono: 'usuarios', visible: esAdmin },
   { href: '/membresia', texto: 'Membresía', icono: 'membresia', visible: esAdmin },
